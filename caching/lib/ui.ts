@@ -8,7 +8,7 @@ export function dashboardHtml(): string {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Redis Caching Lab · Cache-Aside</title>
+<title>Redis Caching Lab</title>
 <style>
   :root {
     --bg: #080e1a;
@@ -64,10 +64,11 @@ export function dashboardHtml(): string {
   .tab {
     background: transparent; border: 1px solid transparent; border-bottom: 2px solid transparent;
     color: var(--muted); padding: 9px 14px; border-radius: 9px 9px 0 0; font-size: 13px;
-    cursor: default; font-family: inherit;
+    cursor: pointer; font-family: inherit;
   }
+  .tab:hover:not([disabled]) { color: var(--text); }
   .tab.active { color: var(--text); background: var(--panel); border-color: var(--border); border-bottom-color: var(--accent); }
-  .tab[disabled] { opacity: .38; }
+  .tab[disabled] { opacity: .38; cursor: default; }
 
   main {
     display: grid; grid-template-columns: 330px minmax(0, 1fr) 372px;
@@ -85,6 +86,7 @@ export function dashboardHtml(): string {
     color: var(--muted); font-weight: 600;
   }
   .panel h2:not(:first-child) { margin-top: 20px; }
+  .view[hidden] { display: none; }
 
   label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
   select {
@@ -108,13 +110,18 @@ export function dashboardHtml(): string {
   }
   button.ghost:hover { color: var(--text); border-color: #2f4a75; }
 
-  pre#result {
+  pre.result {
     margin: 0; background: #060c17; border: 1px solid var(--border); border-radius: 10px;
     padding: 12px; font-family: var(--mono); font-size: 12px; color: #a5e6c8;
     white-space: pre-wrap; word-break: break-word; max-height: 250px; overflow: auto;
   }
   .hint { color: var(--muted); font-size: 11.5px; line-height: 1.55; margin: 12px 0 0; }
   .hint code { background: #0a1322; border: 1px solid var(--border); padding: 1px 5px; border-radius: 5px; font-family: var(--mono); font-size: 11px; }
+  .callout {
+    margin-top: 14px; padding: 12px 14px; border-radius: 10px;
+    border: 1px solid #1e3a5f; background: #0b1d33; color: #b9d6f2; font-size: 12px; line-height: 1.55;
+  }
+  .callout b { color: #7dd3fc; }
 
   .log-panel { padding-bottom: 10px; }
   .panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
@@ -124,10 +131,13 @@ export function dashboardHtml(): string {
     display: flex; flex-direction: column; gap: 1px;
     background: #060c17; border: 1px solid var(--border); border-radius: 10px; padding: 8px;
   }
-  .row { display: grid; grid-template-columns: 82px 76px minmax(0, 1fr); gap: 8px; padding: 5px 6px; border-radius: 6px; align-items: baseline; }
+  .row { display: grid; grid-template-columns: 82px 76px minmax(0, 1fr) 64px; gap: 8px; padding: 5px 6px; border-radius: 6px; align-items: baseline; }
   .row:hover { background: #0d1728; }
   .row .time { color: #55678a; font-size: 11px; }
   .row .msg { color: #c9d6ea; word-break: break-word; }
+  .row .dur { color: #5f7292; font-size: 11px; text-align: right; white-space: nowrap; }
+  .row .dur.slow { color: var(--amber); }
+  .row .dur.fast { color: var(--green); }
   .badge { font-size: 9.5px; letter-spacing: .06em; padding: 2px 6px; border-radius: 5px; text-align: center; font-weight: 700; }
   .badge.hit { background: #0b3b2e; color: var(--green); }
   .badge.miss { background: #3d1420; color: var(--red); }
@@ -162,48 +172,79 @@ export function dashboardHtml(): string {
     <div class="logo">⚡</div>
     <div>
       <h1>Redis Caching Lab</h1>
-      <p>Module 1 · Cache-Aside (lazy loading)</p>
+      <p id="subtitle">Module 1 · Cache-Aside (lazy loading)</p>
     </div>
   </div>
   <div class="pills">
     <span id="redis-pill" class="pill"><span class="dot"></span><span id="redis-text">redis: …</span></span>
-    <button id="reset" class="ghost">Reset lab</button>
+    <button id="reset" class="ghost">Reset this module</button>
   </div>
 </header>
 
 <nav class="tabs">
-  <button class="tab active">1 · Cache-Aside</button>
-  <button class="tab" disabled>2 · Read-Through</button>
+  <button class="tab active" data-tab="aside">1 · Cache-Aside</button>
+  <button class="tab" data-tab="read-through">2 · Read-Through</button>
   <button class="tab" disabled>3 · Write-Through</button>
   <button class="tab" disabled>4 · Write-Behind</button>
 </nav>
 
 <main>
   <section class="panel">
-    <h2>Controls</h2>
-    <label for="user">User</label>
-    <select id="user"></select>
+    <!-- ============================ MODULE 1 ============================ -->
+    <div class="view" data-view="aside">
+      <h2>Controls</h2>
+      <label for="user-aside">User</label>
+      <select id="user-aside" class="user-select"></select>
 
-    <div class="btns">
-      <button class="action" data-act="read">GET /users/:id<em>cached read — hit ≈ 1ms, miss ≈ 260ms</em></button>
-      <button class="action" data-act="rename">PUT /users/:id<em>write DB, then DEL the key</em></button>
-      <button class="action warn" data-act="direct">Direct DB write<em>another service bypasses the API → stale cache</em></button>
-      <button class="action ghost" data-act="evict">DELETE cache key<em>manual invalidation</em></button>
+      <div class="btns">
+        <button class="action" data-act="read">GET /users/:id<em>app checks Redis, falls back to the DB</em></button>
+        <button class="action" data-act="rename">PUT /users/:id<em>write DB, then DEL the key</em></button>
+        <button class="action warn" data-act="direct">Direct DB write<em>another service bypasses the API → stale cache</em></button>
+        <button class="action ghost" data-act="evict">DELETE cache key<em>manual invalidation</em></button>
+      </div>
+
+      <h2>Last response</h2>
+      <pre id="result-aside" class="result">Press a button above to start.</pre>
+
+      <p class="hint">
+        <b>GET</b> (miss, 260ms) → <b>GET</b> again (hit, ~1ms) → <b>Direct DB write</b> →
+        <b>GET</b> returns the OLD name. Press <code>DELETE cache key</code> and the next GET is fresh.
+      </p>
     </div>
 
-    <h2>Last response</h2>
-    <pre id="result">Press a button above to start.</pre>
+    <!-- ============================ MODULE 2 ============================ -->
+    <div class="view" data-view="read-through" hidden>
+      <h2>Controls</h2>
+      <label for="user-read-through">User</label>
+      <select id="user-read-through" class="user-select"></select>
 
-    <p class="hint">
-      Try this: <b>GET</b> (miss, 260ms) → <b>GET</b> again (hit, ~1ms) → <b>Direct DB write</b> →
-      <b>GET</b> returns the OLD name. Press <code>DELETE cache key</code> and the next GET is fresh again.
-    </p>
+      <div class="btns">
+        <button class="action" data-act="read">GET /users/:id<em>provider.getOrLoad(key, loader) — no cache code in the route</em></button>
+        <button class="action" data-act="rename">PUT /users/:id<em>write DB, then provider.invalidate(key)</em></button>
+        <button class="action warn" data-act="direct">Direct DB write<em>bypasses the API → stale cache</em></button>
+        <button class="action ghost" data-act="evict">DELETE cache key<em>manual invalidation</em></button>
+      </div>
+
+      <h2>Last response</h2>
+      <pre id="result-read-through" class="result">Press a button above to start.</pre>
+
+      <div class="callout">
+        <b>Read-through = ownership, not behaviour.</b>
+        The handler makes one call. The provider decides hit/miss, calls the loader and fills the cache.
+        Same reads as tab 1 — the miss logic just moved into the cache layer.
+      </div>
+
+      <p class="hint">
+        Writes are still your job — read-through only defines <i>reads</i>. Try <b>Direct DB write</b>
+        to see the exact same stale window as cache-aside.
+      </p>
+    </div>
   </section>
 
   <section class="panel log-panel">
     <div class="panel-head">
       <h2>Live log</h2>
-      <span class="hint" style="margin:0">every cache decision</span>
+      <span class="hint" style="margin:0" id="log-hint">every cache decision</span>
     </div>
     <div id="log" class="log"></div>
   </section>
@@ -219,7 +260,7 @@ export function dashboardHtml(): string {
       <div class="stat warn"><span>DB writes</span><strong id="s-dbwrites">0</strong></div>
     </div>
 
-    <h2>Redis keys</h2>
+    <h2 id="keys-title">Redis keys</h2>
     <table>
       <thead><tr><th>Key</th><th>TTL</th><th>Value</th></tr></thead>
       <tbody id="keys"><tr><td colspan="3" class="empty">no keys yet</td></tr></tbody>
@@ -229,12 +270,36 @@ export function dashboardHtml(): string {
 </main>
 
 <script>
+  var MODULES = {
+    aside: {
+      api: '/api/cache-aside',
+      prefix: 'aside:',
+      ns: 'aside',
+      subtitle: 'Module 1 · Cache-Aside (lazy loading)'
+    },
+    'read-through': {
+      api: '/api/read-through',
+      prefix: 'rt:',
+      ns: 'read-through',
+      subtitle: 'Module 2 · Read-Through (the provider owns the miss)'
+    }
+  };
+
+  var active = 'aside';
   var lastId = 0;
-  var selected = '1';
+  var loading = false;
+  var serverBuild = null;
   var $ = function (id) { return document.getElementById(id); };
+
+  function current() { return MODULES[active]; }
 
   function fmtTime(ts) {
     return new Date(ts).toISOString().slice(11, 23);
+  }
+
+  function fmtMs(ms) {
+    if (typeof ms !== 'number' || ms <= 0) return '';
+    return (ms < 10 ? ms.toFixed(1) : Math.round(ms)) + 'ms';
   }
 
   function appendLog(entry) {
@@ -254,9 +319,14 @@ export function dashboardHtml(): string {
     msg.className = 'msg';
     msg.textContent = entry.msg;
 
+    var dur = document.createElement('span');
+    dur.className = 'dur' + (entry.ms >= 100 ? ' slow' : entry.ms > 0 ? ' fast' : '');
+    dur.textContent = fmtMs(entry.ms);
+
     row.appendChild(time);
     row.appendChild(badge);
     row.appendChild(msg);
+    row.appendChild(dur);
     box.appendChild(row);
 
     while (box.children.length > 240) box.removeChild(box.firstChild);
@@ -278,31 +348,68 @@ export function dashboardHtml(): string {
     var head = '';
     if (data.source) head += 'source: ' + data.source + '  ·  ';
     if (typeof data.ms === 'number') head += data.ms + ' ms';
-    $('result').textContent = head + '\\n' + JSON.stringify(data, null, 2);
+    $('result-' + active).textContent = head + '\\n' + JSON.stringify(data, null, 2);
+  }
+
+  function switchModule(name) {
+    if (!MODULES[name] || name === active) return;
+    active = name;
+
+    document.querySelectorAll('.tab[data-tab]').forEach(function (tab) {
+      tab.classList.toggle('active', tab.getAttribute('data-tab') === name);
+    });
+    document.querySelectorAll('.view').forEach(function (view) {
+      view.hidden = view.getAttribute('data-view') !== name;
+    });
+
+    $('subtitle').textContent = current().subtitle;
+    $('log-hint').textContent = 'only ' + current().ns + ' entries';
+
+    lastId = 0;
+    $('log').innerHTML = '';
+    loadState();
   }
 
   async function loadUsers() {
     var res = await api('/api/cache-aside/users');
     var list = (res.data && res.data.users) || [];
-    var select = $('user');
-    var current = select.value || selected;
-    select.innerHTML = '';
-    list.forEach(function (user) {
-      var option = document.createElement('option');
-      option.value = user.id;
-      option.textContent = user.id + ' · ' + user.name;
-      select.appendChild(option);
+
+    document.querySelectorAll('.user-select').forEach(function (select) {
+      var currentValue = select.value;
+      select.innerHTML = '';
+      list.forEach(function (user) {
+        var option = document.createElement('option');
+        option.value = user.id;
+        option.textContent = user.id + ' · ' + user.name;
+        select.appendChild(option);
+      });
+      if (currentValue) select.value = currentValue;
+      if (!select.value && list.length > 0) select.value = list[0].id;
     });
-    if (current) select.value = current;
-    if (!select.value && list.length > 0) select.value = list[0].id;
-    selected = select.value;
-    if (selected) $('result').textContent = 'Selected user ' + selected + '. Press a button above.';
   }
 
   async function loadState() {
+    if (loading) return;
+    loading = true;
+    try {
+      await pollState();
+    } finally {
+      loading = false;
+    }
+  }
+
+  async function pollState() {
     var res = await api('/api/state?after=' + lastId);
     if (res.status !== 200) return;
     var state = res.data;
+
+    // The server restarted (new code/deploy) -> reload so the page and the
+    // server are never running different versions.
+    if (serverBuild !== null && state.build !== serverBuild) {
+      location.reload();
+      return;
+    }
+    serverBuild = state.build;
 
     var pill = $('redis-pill');
     var text = $('redis-text');
@@ -312,7 +419,7 @@ export function dashboardHtml(): string {
       ? 'redis: ready · ' + state.redis.ping + 'ms'
       : 'redis: ' + ((state.redis && state.redis.status) || 'down');
 
-    var s = state.stats && state.stats.aside ? state.stats.aside : {};
+    var s = (state.stats && state.stats[current().ns]) || {};
     var total = (s.hits || 0) + (s.misses || 0);
     $('s-hits').textContent = s.hits || 0;
     $('s-misses').textContent = s.misses || 0;
@@ -322,13 +429,23 @@ export function dashboardHtml(): string {
     $('s-dbwrites').textContent = s.dbWrites || 0;
 
     (state.logs || []).forEach(function (entry) {
-      lastId = Math.max(lastId, entry.id);
+      // Two polls can overlap (the 800ms timer + the refresh after a click),
+      // so the same entry may arrive twice. Only render each id once.
+      if (entry.id <= lastId) return;
+      lastId = entry.id;
+      if (entry.ns !== current().ns) return;
       appendLog(entry);
     });
 
     var body = $('keys');
+    var prefix = current().prefix;
+    $('keys-title').textContent = 'Redis keys · ' + prefix + '*';
     body.innerHTML = '';
-    var keys = state.keys || [];
+
+    var keys = (state.keys || []).filter(function (k) {
+      return k.key.indexOf(prefix) === 0;
+    });
+
     if (keys.length === 0) {
       var tr = document.createElement('tr');
       var td = document.createElement('td');
@@ -358,35 +475,44 @@ export function dashboardHtml(): string {
     }
   }
 
+  document.querySelectorAll('.tab[data-tab]').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      switchModule(tab.getAttribute('data-tab'));
+    });
+  });
+
   document.querySelectorAll('[data-act]').forEach(function (button) {
     button.addEventListener('click', async function () {
-      var id = $('user').value;
+      var select = $('user-' + active);
+      var id = select ? select.value : '';
       if (!id) {
-        $('result').textContent = 'No user selected. Reload the page (the user list did not load).';
+        $('result-' + active).textContent = 'No user selected. Reload the page.';
         return;
       }
+
       var act = button.getAttribute('data-act');
+      var base = current().api;
       var options = { method: 'GET' };
       var path = '';
 
       if (act === 'read') {
-        path = '/api/cache-aside/users/' + id;
+        path = base + '/users/' + id;
       } else if (act === 'rename') {
-        path = '/api/cache-aside/users/' + id;
+        path = base + '/users/' + id;
         options = {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: 'Piyush ' + new Date().toLocaleTimeString() })
         };
       } else if (act === 'direct') {
-        path = '/api/cache-aside/dev/direct-db-write/' + id;
+        path = base + '/dev/direct-db-write/' + id;
         options = {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: 'Direct write ' + new Date().toLocaleTimeString() })
         };
       } else if (act === 'evict') {
-        path = '/api/cache-aside/cache/' + id;
+        path = base + '/cache/' + id;
         options = { method: 'DELETE' };
       }
 
@@ -397,15 +523,15 @@ export function dashboardHtml(): string {
     });
   });
 
-  $('user').addEventListener('change', function (event) {
-    selected = event.target.value;
+  document.querySelectorAll('.user-select').forEach(function (select) {
+    select.addEventListener('change', function () { /* value read on click */ });
   });
 
   $('reset').addEventListener('click', async function () {
-    await api('/api/reset', { method: 'POST' });
+    await api(current().api + '/reset', { method: 'POST' });
     lastId = 0;
     $('log').innerHTML = '';
-    $('result').textContent = 'Lab reset.';
+    $('result-' + active).textContent = 'Lab reset.';
     await loadUsers();
     await loadState();
   });
